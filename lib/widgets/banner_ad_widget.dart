@@ -19,14 +19,17 @@ class _BannerAdWidgetState extends State<BannerAdWidget> {
     super.initState();
     if (kIsWeb) return; // no banner ads on web
     _ad = AdService.instance.createBanner(
+      onLoaded: (ad) {
+        if (mounted && ad == _ad) setState(() => _loaded = true);
+      },
       onFailed: (ad, error) {
+        if (ad != _ad) return;
+        _ad = null;
         ad.dispose();
         if (mounted) setState(() => _loaded = false);
       },
     );
-    _ad!.load().then((_) {
-      if (mounted) setState(() => _loaded = true);
-    });
+    _ad!.load();
   }
 
   @override

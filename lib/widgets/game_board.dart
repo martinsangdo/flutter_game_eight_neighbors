@@ -28,7 +28,6 @@ class GameBoard extends StatefulWidget {
 
 class _GameBoardState extends State<GameBoard> {
   double? _swipeStartX;
-  double? _swipeStartY;
 
   @override
   Widget build(BuildContext context) {
@@ -38,7 +37,6 @@ class _GameBoardState extends State<GameBoard> {
     return GestureDetector(
       onHorizontalDragStart: (d) {
         _swipeStartX = d.localPosition.dx;
-        _swipeStartY = d.localPosition.dy;
       },
       onHorizontalDragEnd: (d) {
         if (_swipeStartX == null) return;
@@ -54,8 +52,8 @@ class _GameBoardState extends State<GameBoard> {
       },
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final cellSize = _computeCellSize(
-              constraints, engine.rows, engine.cols);
+          final cellSize =
+              _computeCellSize(constraints, engine.rows, engine.cols);
           return Center(
             child: SizedBox(
               width: cellSize * engine.cols,
@@ -81,7 +79,7 @@ class _GameBoardState extends State<GameBoard> {
   double _computeCellSize(BoxConstraints c, int rows, int cols) {
     final maxW = c.maxWidth / cols;
     final maxH = c.maxHeight / rows;
-    return min(maxW, maxH).clamp(24.0, 64.0);
+    return min(maxW, maxH).clamp(0.0, 64.0);
   }
 
   double min(double a, double b) => a < b ? a : b;
@@ -99,24 +97,24 @@ class _GameBoardState extends State<GameBoard> {
     return SizedBox(
       width: size,
       height: size,
-      child: Padding(
-        padding: const EdgeInsets.all(1.5),
-        child: cell.hasShape
-            ? _AnimatedCell(
-                key: ValueKey('${row}_${col}_${cell.shapeType}'),
-                cell: cell,
-                isHighlighted: isHighlighted,
-                isPopping: isPopping,
-                cellSize: size - 3,
-                onTap: () => widget.onCellTap(row, col),
-              )
-            : Container(
-                decoration: BoxDecoration(
-                  color: Colors.white.withOpacity(0.04),
-                  borderRadius: BorderRadius.circular(6),
-                ),
+      child: cell.hasShape
+          ? _AnimatedCell(
+              key: ValueKey('${row}_${col}_${cell.shapeType}'),
+              cell: cell,
+              isHighlighted: isHighlighted,
+              isPopping: isPopping,
+              cellSize: size,
+              onTap: () => widget.onCellTap(row, col),
+            )
+          : Container(
+              decoration: BoxDecoration(
+                color: Theme.of(context)
+                    .colorScheme
+                    .onSurface
+                    .withValues(alpha: 0.045),
+                borderRadius: BorderRadius.circular(6),
               ),
-      ),
+            ),
     );
   }
 }
@@ -176,41 +174,27 @@ class _AnimatedCellState extends State<_AnimatedCell>
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _scale,
-      builder: (_, __) => Transform.scale(
-        scale: _scale.value,
+    final type = widget.cell.shapeType!;
+    final prize = widget.cell.isPrize && !widget.cell.prizeCollected;
+    return Semantics(
+        label: widget.cell.barrier != BarrierType.none
+            ? '${widget.cell.barrier.name} ${type.label}'
+            : prize
+                ? '${type.label}, prize'
+                : type.label,
+        button: true,
         child: GestureDetector(
-          onTap: widget.onTap,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 150),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(widget.cellSize * 0.15),
-              boxShadow: widget.isHighlighted
-                  ? [
-                      BoxShadow(
-                        color: shapeColor(widget.cell.shapeType!)
-                            .withOpacity(0.6),
-                        blurRadius: 10,
-                        spreadRadius: 2,
-                      )
-                    ]
-                  : [],
-            ),
-            child: CustomPaint(
-              size: Size(widget.cellSize, widget.cellSize),
-              painter: ShapePainter(
-                type: widget.cell.shapeType!,
-                color: shapeColor(widget.cell.shapeType!),
-                highlighted: widget.isHighlighted,
-                isPrize: widget.cell.isPrize,
-                prizeCollected: widget.cell.prizeCollected,
-                animScale: 1.0,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
+            behavior: HitTestBehavior.opaque,
+            onTap: widget.onTap,
+            child: ScaleTransition(
+                scale: _scale,
+                child: CustomPaint(
+                    size: Size.square(widget.cellSize),
+                    painter: ShapePainter(
+                        type: type,
+                        dark: Theme.of(context).brightness == Brightness.dark,
+                        highlighted: widget.isHighlighted,
+                        barrier: widget.cell.barrier,
+                        isPrize: prize)))));
   }
 }

@@ -1,7 +1,10 @@
+import '../widgets/board_picker.dart';
 // lib/screens/settings_screen.dart
 import 'package:flutter/material.dart';
-import '../models/game_models.dart';
+import '../widgets/paper.dart';
 import '../services/sound_service.dart';
+import '../models/game_models.dart';
+import 'package:flutter/services.dart';
 
 class SettingsScreen extends StatefulWidget {
   final GameSettings settings;
@@ -28,305 +31,98 @@ class _SettingsScreenState extends State<SettingsScreen> {
     _local = widget.settings.copyWith();
   }
 
+  Widget _choice<T>(
+          String label, T current, List<T> choices, ValueChanged<T> change) =>
+      Row(children: [
+        Expanded(child: Text(label)),
+        DropdownButton<T>(
+            value: current,
+            items: [
+              for (final item in choices)
+                DropdownMenuItem(
+                    value: item,
+                    child: Text(item is BoardTemplate
+                        ? '${item.name[0].toUpperCase()}${item.name.substring(1)}'
+                        : '$item'))
+            ],
+            onChanged: (v) {
+              if (v != null) setState(() => change(v));
+            })
+      ]);
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      body: Container(
-        decoration: const BoxDecoration(
-          gradient: RadialGradient(
-            center: Alignment.center,
-            radius: 1.2,
-            colors: [Color(0xFF1E1B4B), Color(0xFF000033)],
-          ),
-        ),
-        child: SafeArea(
-          child: Center(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(24),
-              child: Column(
-                children: [
-                  const Text(
-                    'SETTINGS',
-                    style: TextStyle(
-                      color: Colors.white,
-                      fontWeight: FontWeight.w900,
-                      fontSize: 36,
-                      letterSpacing: 3,
-                      shadows: [
-                        Shadow(color: Colors.black, offset: Offset(2, 2)),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 32),
-                  Container(
-                    constraints: const BoxConstraints(maxWidth: 400),
-                    padding: const EdgeInsets.all(24),
-                    decoration: BoxDecoration(
-                      color: Colors.black.withOpacity(0.75),
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: Colors.white, width: 3),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        _buildSetting(
-                          label: 'Rows',
-                          child: _StyledDropdown<int>(
-                            value: _local.rows,
-                            items: [7, 9, 11, 13, 15],
-                            labelBuilder: (v) => '$v',
-                            onChanged: (v) => setState(() => _local.rows = v!),
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                        _buildSetting(
-                          label: 'Columns',
-                          child: _StyledDropdown<int>(
-                            value: _local.cols,
-                            items: [7, 9, 11, 13, 15],
-                            labelBuilder: (v) => '$v',
-                            onChanged: (v) => setState(() => _local.cols = v!),
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                        _buildSetting(
-                          label: 'Board Shape',
-                          child: _StyledDropdown<BoardTemplate>(
-                            value: _local.template,
-                            items: BoardTemplate.values,
-                            labelBuilder: (v) => _templateLabel(v),
-                            onChanged: (v) => setState(() => _local.template = v!),
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                        _buildSetting(
-                          label: 'Min Group',
-                          child: _StyledDropdown<int>(
-                            value: _local.minGroupSize,
-                            items: [2, 3, 4, 5],
-                            labelBuilder: (v) => '$v',
-                            onChanged: (v) => setState(() => _local.minGroupSize = v!),
-                          ),
-                        ),
-                        const SizedBox(height: 16),
-                        _buildSetting(
-                          label: 'Sound',
-                          child: Switch(
-                            value: _local.soundEnabled,
-                            activeColor: const Color(0xFF22C55E),
-                            onChanged: (v) {
-                              setState(() => _local.soundEnabled = v);
-                              if (v) {
-                                // Preview so the user hears it working immediately
-                                SoundService.instance.enabled = true;
-                                SoundService.instance.play(Sfx.pop);
-                              }
+    final theme = _local.theme;
+    final sizes =
+        ({7, 9, 11, 13, 15, _local.rows, _local.cols}.toList()..sort());
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+        value: theme.bars,
+        child: Theme(
+            data: theme.material,
+            child: Scaffold(
+                appBar: AppBar(
+                    title: const Text('Settings'),
+                    leading: BackButton(onPressed: widget.onBack)),
+                bottomNavigationBar: SafeArea(
+                    child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: FilledButton(
+                            onPressed: () {
+                              widget.onSave(_local);
+                              widget.onBack();
                             },
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 28),
-                  Container(
-                    constraints: const BoxConstraints(maxWidth: 400),
-                    padding: const EdgeInsets.all(24),
-                    decoration: BoxDecoration(
-                      color: Colors.black.withOpacity(0.75),
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: Color(0xFF6B46C1), width: 3),
-                    ),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'HOW TO PLAY',
-                          style: TextStyle(
-                            color: Color(0xFFD8B4FE),
-                            fontWeight: FontWeight.w900,
-                            fontSize: 16,
-                            letterSpacing: 2,
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        _buildRule('🎯', 'Tap a group of 2+ same-colored shapes to remove them.'),
-                        _buildRule('⭐', 'Collect all prize cells — or clear the entire board — to win.'),
-                        _buildRule('🚫', 'No valid moves left? Game over.'),
-                        _buildRule('📐', 'Min Group sets the smallest group you can tap.'),
-                        _buildRule('🔄', 'Use the rotate buttons to shift gravity and open new moves.'),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 28),
-                  SizedBox(
-                    width: 260,
-                    child: Column(
-                      children: [
-                        _SettingsButton(
-                          label: 'SAVE & BACK',
-                          color: const Color(0xFF22C55E),
-                          shadowColor: const Color(0xFF166534),
-                          onTap: () {
-                            widget.onSave(_local);
-                            widget.onBack();
-                          },
-                        ),
-                        const SizedBox(height: 14),
-                        _SettingsButton(
-                          label: 'BACK',
-                          color: const Color(0xFF3B82F6),
-                          shadowColor: const Color(0xFF1E3A8A),
-                          onTap: () {
-                            // Changes discarded — undo the sound preview state
-                            SoundService.instance.enabled = widget.settings.soundEnabled;
-                            widget.onBack();
-                          },
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildRule(String icon, String text) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(icon, style: const TextStyle(fontSize: 16)),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              text,
-              style: const TextStyle(color: Colors.white70, fontSize: 14, height: 1.4),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSetting({required String label, required Widget child}) {
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-      children: [
-        Text(label,
-            style: const TextStyle(
-                color: Colors.white, fontWeight: FontWeight.w600, fontSize: 16)),
-        child,
-      ],
-    );
-  }
-
-  String _templateLabel(BoardTemplate t) {
-    switch (t) {
-      case BoardTemplate.rectangle: return 'Rectangle';
-      case BoardTemplate.diamond:   return 'Diamond';
-      case BoardTemplate.cross:     return 'Cross';
-      case BoardTemplate.circle:    return 'Circle';
-      case BoardTemplate.staircase: return 'Staircase';
-      case BoardTemplate.corners:   return 'Corners';
-      case BoardTemplate.triangle:  return 'Triangle';
-      case BoardTemplate.random:    return 'Random';
-    }
-  }
-}
-
-class _StyledDropdown<T> extends StatelessWidget {
-  final T value;
-  final List<T> items;
-  final String Function(T) labelBuilder;
-  final void Function(T?) onChanged;
-
-  const _StyledDropdown({
-    required this.value,
-    required this.items,
-    required this.labelBuilder,
-    required this.onChanged,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: Colors.black, width: 2),
-      ),
-      child: DropdownButton<T>(
-        value: value,
-        underline: const SizedBox(),
-        isDense: true,
-        dropdownColor: Colors.white,
-        items: items
-            .map((i) => DropdownMenuItem(
-                  value: i,
-                  child: Text(
-                    labelBuilder(i),
-                    style: const TextStyle(
-                      color: Colors.black,
-                      fontWeight: FontWeight.w700,
-                      fontSize: 15,
-                    ),
-                  ),
-                ))
-            .toList(),
-        onChanged: onChanged,
-        style: const TextStyle(
-          color: Colors.black,
-          fontWeight: FontWeight.w700,
-          fontSize: 15,
-        ),
-      ),
-    );
-  }
-}
-
-class _SettingsButton extends StatelessWidget {
-  final String label;
-  final Color color;
-  final Color shadowColor;
-  final VoidCallback onTap;
-
-  const _SettingsButton({
-    required this.label,
-    required this.color,
-    required this.shadowColor,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        decoration: BoxDecoration(
-          color: color,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: Colors.black, width: 3),
-          boxShadow: [BoxShadow(color: shadowColor, offset: const Offset(0, 5))],
-        ),
-        padding: const EdgeInsets.symmetric(vertical: 14),
-        child: Center(
-          child: Text(
-            label,
-            style: const TextStyle(
-              color: Colors.white,
-              fontWeight: FontWeight.w900,
-              fontSize: 16,
-              letterSpacing: 2,
-            ),
-          ),
-        ),
-      ),
-    );
+                            child: const Text('Save & back')))),
+                body: Center(
+                    child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 520),
+                        child: ListView(
+                            padding: const EdgeInsets.symmetric(horizontal: 20),
+                            children: [
+                              const Text('Paper theme',
+                                  style: TextStyle(
+                                      fontSize: 22,
+                                      fontWeight: FontWeight.bold)),
+                              for (final t in PaperTheme.values)
+                                ListTile(
+                                    contentPadding: EdgeInsets.zero,
+                                    leading: SizedBox(
+                                        width: 88, child: PaperScene(t)),
+                                    title: Text(t.label),
+                                    selected: t == theme,
+                                    trailing: Icon(t == theme
+                                        ? Icons.check_circle
+                                        : Icons.circle_outlined),
+                                    onTap: () =>
+                                        setState(() => _local.theme = t)),
+                              const Divider(),
+                              _choice('Rows', _local.rows, sizes,
+                                  (v) => _local.rows = v),
+                              _choice('Columns', _local.cols, sizes,
+                                  (v) => _local.cols = v),
+                              BoardPicker(_local.template,
+                                  (v) => setState(() => _local.template = v)),
+                              _choice('Min group', _local.minGroupSize,
+                                  [2, 3, 4, 5], (v) => _local.minGroupSize = v),
+                              SwitchListTile(
+                                  contentPadding: EdgeInsets.zero,
+                                  title: const Text('Sound'),
+                                  value: _local.soundEnabled,
+                                  onChanged: (v) {
+                                    setState(() => _local.soundEnabled = v);
+                                    if (v) {
+                                      final sound = SoundService.instance;
+                                      final previous = sound.enabled;
+                                      sound.enabled = true;
+                                      sound.play(Sfx.pop);
+                                      sound.enabled = previous;
+                                    }
+                                  }),
+                              const Divider(),
+                              const Text('How to play',
+                                  style: TextStyle(fontSize: 21)),
+                              const Padding(
+                                  padding: EdgeInsets.symmetric(vertical: 12),
+                                  child: Text(
+                                      'Tap matching pieces touching in any of eight directions, including diagonals. Min group sets how many you need. Rotate to change gravity. Collect all gold dots or clear the board to win. The round ends when no moves remain.'))
+                            ]))))));
   }
 }

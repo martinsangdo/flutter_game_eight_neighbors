@@ -11,11 +11,13 @@ class GameEngine {
   BoardTemplate template = BoardTemplate.rectangle;
   int score = 0;
   bool hasMadeMove = false;
-  Random _rng = Random();
+  final Random _rng;
+  GameEngine({int? seed}) : _rng = Random(seed);
 
   // Hint highlight — set of "row,col" keys to glow
   Set<String> hintCells = {};
   Timer? _hintTimer;
+  bool hintsUnlocked = false;
 
   // Snapshot for Continue-after-Game-Over
   List<List<BoardCell>>? _snapshotBoard;
@@ -28,7 +30,9 @@ class GameEngine {
     required int cols,
     required BoardTemplate template,
     required int minGroupSize,
+    bool retrySameLevel = false,
   }) {
+    if (!retrySameLevel) hintsUnlocked = false;
     this.rows = rows;
     this.cols = cols;
     this.template = template;
@@ -39,11 +43,15 @@ class GameEngine {
     _hintTimer?.cancel();
     _snapshotBoard = null;
 
-    int attempts = 0;
-    do {
+    // Try ordinary random boards first. Never publish an unchecked last roll.
+    for (var attempt = 0; attempt < 5; attempt++) {
       _generateBoard();
-      attempts++;
-    } while (!hasValidMoves() && attempts < 50);
+      if (_assignSolvablePrizes()) return;
+    }
+    _seedOpeningGroup();
+    if (!_assignSolvablePrizes()) {
+      throw StateError('Layout cannot support the requested group size');
+    }
   }
 
   void _generateBoard() {
@@ -53,21 +61,79 @@ class GameEngine {
       final st = ShapeType.values[_rng.nextInt(ShapeType.values.length)];
       return BoardCell(shapeType: st, isActive: true);
     }));
-    _assignPrizes();
   }
 
-  void _assignPrizes() {
-    final active = <List<int>>[];
-    for (int r = 0; r < rows; r++) {
-      for (int c = 0; c < cols; c++) {
-        if (board[r][c].hasShape) active.add([r, c]);
+  int get _prizeCount => min(10, board.expand((row) => row)
+      .where((cell) => cell.hasShape).length ~/ 5);
+
+  GameEngine _simulation() => GameEngine(seed: 0)
+    ..rows = rows
+    ..cols = cols
+    ..minGroupSize = minGroupSize
+    ..board = [for (final row in board) [for (final cell in row) cell.copyWith()]];
+
+  bool _assignSolvablePrizes() {
+    final count = _prizeCount;
+    if (count == 0) return false;
+    final simulation = _simulation();
+    // Gravity packs each column into its active slots without reordering it.
+    // Track original pieces bottom-up, even across holes in the layout.
+    final slots = [
+      for (var c = 0; c < cols; c++)
+        [for (var r = rows - 1; r >= 0; r--) if (board[r][c].isActive) r]
+    ];
+    final origins = [
+      for (var c = 0; c < cols; c++) [for (final r in slots[c]) board[r][c]]
+    ];
+    final reachable = <BoardCell>[];
+    // Prize flags do not affect matches, gravity or hint tie-breaking.
+    // Sample several moves so the dots aren't clustered in the opening group.
+    for (var turn = 0; turn < count; turn++) {
+      final move = simulation.getBestMove();
+      if (move == null) break;
+      final removed = simulation.tapCell(move[0], move[1]).cells;
+      // Top first removes larger bottom-up indices before smaller ones.
+      removed.sort((a,b) => a[0].compareTo(b[0]));
+      for (final pos in removed) {
+        final c = pos[1];
+        reachable.add(origins[c].removeAt(slots[c].indexOf(pos[0])));
       }
     }
-    active.shuffle(_rng);
-    final count = min(active.length ~/ 5, 10);
-    for (int i = 0; i < count; i++) {
-      final pos = active[i];
-      board[pos[0]][pos[1]].isPrize = true;
+    if (reachable.length < count) return false;
+    reachable.shuffle(_rng);
+    for (final piece in reachable.take(count)) {
+      piece.isPrize = true;
+    }
+    return true;
+  }
+
+  void _seedOpeningGroup() {
+    // Random masks can consist entirely of disconnected islands. Ensure one
+    // connected patch large enough for even the maximum ten prizes.
+    if (template == BoardTemplate.random) {
+      for (var r = 0; r < 2; r++) {
+        for (var c = 0; c < 5; c++) {
+          board[r][c] = BoardCell(isActive: true, shapeType: ShapeType.sphere);
+        }
+      }
+    }
+    final needed = max(minGroupSize, _prizeCount);
+    final mask = _simulation();
+    for (final cell in mask.board.expand((row) => row)) {
+      if (cell.isActive) cell.shapeType = ShapeType.sphere;
+    }
+    for (var r = 0; r < rows; r++) {
+      for (var c = 0; c < cols; c++) {
+        if (!board[r][c].isActive) continue;
+        final connected = mask.findConnectedShapes(r, c, ShapeType.sphere);
+        if (connected.length < needed) continue;
+        // A breadth-first prefix stays connected.
+        final type = board[r][c].shapeType;
+        for (final pos in connected.take(needed)) {
+          board[pos[0]][pos[1]].shapeType = type;
+        }
+        return;
+      }
     }
   }
 
@@ -140,7 +206,9 @@ class GameEngine {
       final colStart = k * stepCols;
       if (colStart >= c) continue;
       for (int i = rowStart; i <= rowEnd; i++) {
-        for (int j = colStart; j < c; j++) layout[i][j] = true;
+        for (int j = colStart; j < c; j++) {
+          layout[i][j] = true;
+        }
       }
     }
     return layout;
@@ -153,7 +221,9 @@ class GameEngine {
     final corners = [[0, 0], [0, c - M], [r - M, 0], [r - M, c - M]];
     for (final corner in corners) {
       for (int i = 0; i < M; i++) {
-        for (int j = 0; j < M; j++) layout[corner[0] + i][corner[1] + j] = true;
+        for (int j = 0; j < M; j++) {
+          layout[corner[0] + i][corner[1] + j] = true;
+        }
       }
     }
     return layout;
@@ -177,7 +247,7 @@ class GameEngine {
       final r = pos[0], c = pos[1];
       if (r < 0 || r >= rows || c < 0 || c >= cols) continue;
       final cell = board[r][c];
-      if (!cell.hasShape || cell.shapeType != type) continue;
+      if (cell.barrier == BarrierType.lock || !cell.hasShape || cell.shapeType != type) continue;
       result.add([r, c]);
       // 8 neighbors
       for (int dr = -1; dr <= 1; dr++) {
@@ -210,11 +280,15 @@ class GameEngine {
   List<int>? getBestMove() {
     List<int>? bestCell;
     int bestSize = 0;
+    final visited = List<bool>.filled(rows * cols, false);
     for (int r = 0; r < rows; r++) {
       for (int c = 0; c < cols; c++) {
         final cell = board[r][c];
-        if (!cell.hasShape) continue;
+        if (visited[r * cols + c] || !cell.hasShape) continue;
         final group = findConnectedShapes(r, c, cell.shapeType!);
+        for (final pos in group) {
+          visited[pos[0] * cols + pos[1]] = true;
+        }
         if (group.length >= minGroupSize && group.length > bestSize) {
           bestSize = group.length;
           bestCell = [r, c];
@@ -244,6 +318,7 @@ class GameEngine {
       List.generate(cols, (c) {
         final cell = board[r][c];
         return BoardCell(
+          barrier: cell.barrier,
           shapeType: cell.shapeType,
           isActive: cell.isActive,
           isPrize: cell.isPrize,
@@ -298,6 +373,7 @@ class GameEngine {
     for (int c = 0; c < cols; c++) {
       // collect non-null shapes from bottom up
       final shapes = <ShapeType?>[];
+      final barriers = <BarrierType>[];
       final prizes = <bool>[];
       final prizeCollected = <bool>[];
       final active = <bool>[];
@@ -307,6 +383,7 @@ class GameEngine {
           active.add(true);
           if (cell.hasShape) {
             shapes.add(cell.shapeType);
+            barriers.add(cell.barrier);
             prizes.add(cell.isPrize);
             prizeCollected.add(cell.prizeCollected);
           }
@@ -316,11 +393,13 @@ class GameEngine {
       for (int r = rows - 1; r >= 0; r--) {
         if (board[r][c].isActive) {
           if (shapeIdx < shapes.length) {
+            board[r][c].barrier = barriers[shapeIdx];
             board[r][c].shapeType = shapes[shapeIdx];
             board[r][c].isPrize = prizes[shapeIdx];
             board[r][c].prizeCollected = prizeCollected[shapeIdx];
             shapeIdx++;
           } else {
+            board[r][c].barrier = BarrierType.none;
             board[r][c].shapeType = null;
             board[r][c].isPrize = false;
             board[r][c].prizeCollected = false;
@@ -350,6 +429,7 @@ class GameEngine {
           nc = r;
         }
         newBoard[nr][nc] = BoardCell(
+          barrier: cell.barrier,
           shapeType: cell.shapeType,
           isActive: cell.isActive,
           isPrize: cell.isPrize,
@@ -375,14 +455,12 @@ class GameEngine {
     return true;
   }
 
-  bool get allPrizesCollected {
-    for (int r = 0; r < rows; r++) {
-      for (int c = 0; c < cols; c++) {
-        if (board[r][c].isPrize && !board[r][c].prizeCollected) return false;
-      }
-    }
-    return true;
-  }
+  int get remainingPrizes => board
+      .expand((row) => row)
+      .where((cell) => cell.isPrize && !cell.prizeCollected)
+      .length;
+
+  bool get allPrizesCollected => remainingPrizes == 0;
 
   // ── Level Progression ─────────────────────────────────────────────────────
 

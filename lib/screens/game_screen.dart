@@ -5,7 +5,9 @@ import 'package:flutter/material.dart';
 import '../models/game_models.dart';
 import '../game/game_engine.dart';
 import '../widgets/game_board.dart';
-import '../widgets/shape_painter.dart';
+import '../widgets/board_picker.dart';
+import '../widgets/paper.dart';
+import 'package:flutter/services.dart';
 import '../widgets/banner_ad_widget.dart';
 import '../services/ad_service.dart';
 import '../services/sound_service.dart';
@@ -63,7 +65,8 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
   @override
   void initState() {
     super.initState();
-    _rotCtrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 500));
+    _rotCtrl = AnimationController(
+        vsync: this, duration: const Duration(milliseconds: 500));
     _rotAnim = Tween<double>(begin: 0, end: 1).animate(
       CurvedAnimation(parent: _rotCtrl, curve: Curves.easeInOut),
     );
@@ -74,7 +77,8 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
       }
     });
 
-    _scoreCtrl = AnimationController(vsync: this, duration: const Duration(milliseconds: 300));
+    _scoreCtrl = AnimationController(
+        vsync: this, duration: const Duration(milliseconds: 300));
     _scoreAnim = Tween<double>(begin: 1, end: 1.5).animate(
       CurvedAnimation(parent: _scoreCtrl, curve: Curves.elasticOut),
     );
@@ -221,7 +225,9 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
       startCols: _engine.cols,
       which: 'over',
     );
-    if (_canContinue && _engine.hasSnapshot && AdService.instance.isRewardedAdReady) {
+    if (_canContinue &&
+        _engine.hasSnapshot &&
+        AdService.instance.isRewardedAdReady) {
       setState(() {
         _showContinueOffer = true;
         _progression = progression;
@@ -250,7 +256,10 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
     setState(() => _particles = particles);
 
     _fireworksTimer = Timer.periodic(const Duration(milliseconds: 40), (t) {
-      if (!mounted) { t.cancel(); return; }
+      if (!mounted) {
+        t.cancel();
+        return;
+      }
       setState(() {
         for (final p in _particles) {
           p.x += p.vx;
@@ -271,8 +280,14 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
       cols: _progression!.cols,
       template: _progression!.template,
     );
+    // Compare the original settings because rotation can swap the engine dimensions.
+    final retrySameLevel = _showGameOver &&
+        newSettings.rows == widget.settings.rows &&
+        newSettings.cols == widget.settings.cols &&
+        newSettings.template == widget.settings.template;
     widget.onUpdateSettings(newSettings);
     _engine.newBoard(
+      retrySameLevel: retrySameLevel,
       rows: newSettings.rows,
       cols: newSettings.cols,
       template: newSettings.template,
@@ -299,44 +314,71 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
 
   @override
   Widget build(BuildContext context) {
-    final size = MediaQuery.of(context).size;
-
     return Scaffold(
-      backgroundColor: const Color(0xFF000033),
+      backgroundColor: widget.settings.theme.paper,
       bottomNavigationBar: const BannerAdWidget(),
       body: Stack(
         children: [
           // Board + rotation
-          SafeArea(
-            child: Column(
-              children: [
-                _buildHUD(),
-                Expanded(
-                  child: AnimatedBuilder(
-                    animation: _rotAnim,
-                    builder: (_, child) {
-                      final angle = _rotating
-                          ? (_rotDir == 'right' ? _rotAnim.value : -_rotAnim.value) * pi / 2
-                          : 0.0;
-                      return Transform.rotate(
-                        angle: angle,
-                        child: child,
-                      );
-                    },
-                    child: GameBoard(
-                      engine: _engine,
-                      onCellTap: _onCellTap,
-                      highlightedCells: _highlighted.isNotEmpty ? _highlighted : _engine.hintCells,
-                      poppingCells: _popping,
-                      onSwipeLeft: () => _rotateBoard('left'),
-                      onSwipeRight: () => _rotateBoard('right'),
-                    ),
-                  ),
-                ),
-                _buildRotationControls(),
-              ],
-            ),
-          ),
+          AnnotatedRegion<SystemUiOverlayStyle>(
+              value: widget.settings.theme.bars,
+              child: Theme(
+                  data: widget.settings.theme.material,
+                  child: SafeArea(child: LayoutBuilder(builder: (context, c) {
+                    final compact = c.maxHeight < 440;
+                    final spare = c.maxHeight - c.maxWidth - 116;
+                    final footer = min(c.maxWidth / 3.04, max(0.0, spare - 64));
+                    final board = AnimatedBuilder(
+                      animation: _rotAnim,
+                      builder: (_, child) {
+                        final angle = _rotating
+                            ? (_rotDir == 'right'
+                                    ? _rotAnim.value
+                                    : -_rotAnim.value) *
+                                pi /
+                                2
+                            : 0.0;
+                        return Transform.rotate(
+                          angle: angle,
+                          child: child,
+                        );
+                      },
+                      child: GameBoard(
+                        engine: _engine,
+                        onCellTap: _onCellTap,
+                        highlightedCells: _highlighted.isNotEmpty
+                            ? _highlighted
+                            : _engine.hintCells,
+                        poppingCells: _popping,
+                        onSwipeLeft: () => _rotateBoard('left'),
+                        onSwipeRight: () => _rotateBoard('right'),
+                      ),
+                    );
+                    if (compact && c.maxWidth >= 420) {
+                      return Row(children: [
+                        SizedBox(
+                            width: 104,
+                            child: SingleChildScrollView(
+                                child: _hud(Axis.vertical))),
+                        Expanded(child: board),
+                        SizedBox(width: 104, child: _rotation(Axis.vertical))
+                      ]);
+                    }
+                    return Column(children: [
+                      _hud(Axis.horizontal),
+                      _goal(),
+                      Expanded(
+                          child: Padding(
+                              padding:
+                                  const EdgeInsets.symmetric(horizontal: 6),
+                              child: board)),
+                      _rotation(Axis.horizontal),
+                      if (footer >= 64)
+                        SizedBox(
+                            height: footer,
+                            child: PaperScene(widget.settings.theme)),
+                    ]);
+                  })))),
 
           // Fireworks
           if (_particles.isNotEmpty)
@@ -359,21 +401,25 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
                   opacity: _toastText != null ? 1 : 0,
                   duration: const Duration(milliseconds: 300),
                   child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
+                    padding: const EdgeInsets.symmetric(
+                        horizontal: 22, vertical: 12),
                     decoration: BoxDecoration(
                       color: const Color(0xF00F0F1E),
                       border: Border.all(color: const Color(0xFFFBBF24)),
                       borderRadius: BorderRadius.circular(30),
                       boxShadow: [
                         BoxShadow(
-                          color: const Color(0xFFFBBF24).withOpacity(0.4),
+                          color: const Color(0xFFFBBF24).withValues(alpha: 0.4),
                           blurRadius: 20,
                         )
                       ],
                     ),
                     child: Text(
                       _toastText!,
-                      style: const TextStyle(color: Colors.white, fontSize: 15, fontWeight: FontWeight.w600),
+                      style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600),
                     ),
                   ),
                 ),
@@ -386,112 +432,96 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
           // Continue offer (rewarded ad)
           if (_showContinueOffer) _buildContinueOfferOverlay(),
 
-          // Game Over
-          if (_showGameOver) _buildGameOverOverlay(),
-
-          // Game Win
-          if (_showGameWin) _buildGameWinOverlay(),
+          if (_showGameOver || _showGameWin) _resultOverlay(),
         ],
       ),
     );
   }
 
-  Widget _buildHUD() {
+  Widget _goal() {
+    final left = _engine.remainingPrizes;
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          // Menu button
-          GestureDetector(
-            onTap: () {
-              if (_engine.hasMadeMove) {
-                setState(() => _showAbandon = true);
-              } else {
-                widget.onExitToMenu();
-              }
-            },
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              decoration: BoxDecoration(
-                color: Colors.black.withOpacity(0.6),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: const Text('☰',
-                  style: TextStyle(color: Colors.white, fontSize: 22)),
-            ),
-          ),
-
-          // Score
-          ScaleTransition(
-            scale: _scoreAnim,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              decoration: BoxDecoration(
-                color: Colors.black.withOpacity(0.6),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Text(
-                '${_engine.score}',
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontWeight: FontWeight.w800,
-                  fontSize: 22,
-                ),
-              ),
-            ),
-          ),
-
-          // Hint button
-          GestureDetector(
-            onTap: _onHintTap,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              decoration: BoxDecoration(
-                color: Colors.black.withOpacity(0.6),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: const Text('💡', style: TextStyle(fontSize: 20)),
-            ),
-          ),
-        ],
-      ),
+      padding: const EdgeInsets.fromLTRB(6, 0, 6, 8),
+      child: Column(children: [
+        Text('Collect all gold dots · $left left',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.bold,
+                color: widget.settings.theme.accent)),
+        Text('Tap ${_engine.minGroupSize}+ matching neighbors',
+            textAlign: TextAlign.center),
+      ]),
     );
   }
+
+  Widget _hud(Axis direction) => Flex(
+          direction: direction,
+          mainAxisSize:
+              direction == Axis.vertical ? MainAxisSize.min : MainAxisSize.max,
+          mainAxisAlignment: MainAxisAlignment.spaceAround,
+          children: [
+            IconButton(
+                tooltip: 'Menu',
+                icon: const Icon(Icons.menu),
+                onPressed: () {
+                  if (_engine.hasMadeMove) {
+                    setState(() => _showAbandon = true);
+                  } else {
+                    widget.onExitToMenu();
+                  }
+                }),
+            ScaleTransition(
+                scale: _scoreAnim,
+                child: Text('${_engine.score}',
+                    style: TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontFamily: 'Georgia',
+                        fontFamilyFallback: const ['serif'],
+                        fontSize: 26,
+                        color: widget.settings.theme.ink))),
+            if (direction == Axis.vertical) _goal(),
+            IconButton(
+                tooltip: 'Hint',
+                icon: const Icon(Icons.lightbulb_outline),
+                onPressed: _onHintTap),
+          ]);
 
   void _onHintTap() {
     if (_animating || _showGameOver || _showGameWin) return;
+    void revealHint() {
+      _engine.showHint(() {
+        if (mounted) setState(() {});
+      });
+    }
+
+    if (_engine.hintsUnlocked) return revealHint();
     AdService.instance.showRewardedAd(
       onRewarded: () {
-        _engine.showHint(() {
-          if (mounted) setState(() {});
-        });
+        if (!mounted) return;
+        _engine.hintsUnlocked = true;
+        revealHint();
       },
-      onFailed: () => _showToast('Ad not ready, try again soon'),
+      onFailed: () {
+        if (mounted) _showToast('Ad not ready, try again soon');
+      },
     );
   }
 
-  Widget _buildRotationControls() {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 16, top: 8),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.center,
-        children: [
-          _RotateButton(
-            label: '↺',
-            onTap: () => _rotateBoard('left'),
-            enabled: !_animating,
-          ),
-          const SizedBox(width: 24),
-          _RotateButton(
-            label: '↻',
-            onTap: () => _rotateBoard('right'),
-            enabled: !_animating,
-          ),
-        ],
-      ),
-    );
-  }
+  Widget _rotation(Axis direction) => Flex(
+          direction: direction,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            IconButton(
+                tooltip: 'Rotate left',
+                icon: const Icon(Icons.rotate_left, size: 30),
+                onPressed: _animating ? null : () => _rotateBoard('left')),
+            const SizedBox(width: 52, height: 24),
+            IconButton(
+                tooltip: 'Rotate right',
+                icon: const Icon(Icons.rotate_right, size: 30),
+                onPressed: _animating ? null : () => _rotateBoard('right')),
+          ]);
 
   Widget _buildContinueOfferOverlay() {
     return _Overlay(
@@ -499,7 +529,10 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
         mainAxisSize: MainAxisSize.min,
         children: [
           const Text('No moves left!',
-              style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800)),
+              style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 22,
+                  fontWeight: FontWeight.w800)),
           const SizedBox(height: 8),
           const Text('Watch a short video to continue?',
               style: TextStyle(color: Colors.white70, fontSize: 14),
@@ -550,9 +583,14 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Text('Leave game?', style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w800)),
+          const Text('Leave game?',
+              style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 22,
+                  fontWeight: FontWeight.w800)),
           const SizedBox(height: 12),
-          const Text('Your progress will be lost.', style: TextStyle(color: Colors.white70, fontSize: 14)),
+          const Text('Your progress will be lost.',
+              style: TextStyle(color: Colors.white70, fontSize: 14)),
           const SizedBox(height: 24),
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceEvenly,
@@ -574,37 +612,101 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
     );
   }
 
-  Widget _buildGameOverOverlay() {
-    return _Overlay(
-      child: _ProgressionContent(
-        title: '💀 GAME OVER',
-        titleColor: const Color(0xFFEF4444),
-        score: _engine.score,
-        progression: _progression,
-        actionLabel: 'TRY AGAIN',
-        engine: _engine,
-        onSizeChanged: (r, c) => setState(() => _progression = _progression?.withSize(r, c)),
-        onTemplateChanged: (t) => setState(() => _progression = _progression?.withTemplate(t)),
-        onAction: _nextLevel,
-      ),
-    );
-  }
+  Widget _resultOverlay() {
+    final p = _progression!;
+    final theme = widget.settings.theme;
+    void resize(String direction) {
+      final size = _engine.bumpSize(p.rows, p.cols, direction);
+      setState(() => _progression = p.withSize(size['rows']!, size['cols']!));
+    }
 
-  Widget _buildGameWinOverlay() {
-    return _Overlay(
-      color: const Color(0xE614641400),
-      child: _ProgressionContent(
-        title: '🎉 YOU WIN!',
-        titleColor: const Color(0xFFFBBF24),
-        score: _engine.score,
-        progression: _progression,
-        actionLabel: 'NEXT LEVEL',
-        engine: _engine,
-        onSizeChanged: (r, c) => setState(() => _progression = _progression?.withSize(r, c)),
-        onTemplateChanged: (t) => setState(() => _progression = _progression?.withTemplate(t)),
-        onAction: _nextLevel,
-      ),
-    );
+    return Positioned.fill(
+        child: Theme(
+            data: theme.material,
+            child: Stack(children: [
+              const ModalBarrier(dismissible: false, color: Colors.black54),
+              Center(
+                  child: Dialog(
+                insetPadding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                constraints: const BoxConstraints(maxWidth: 392),
+                backgroundColor: theme.paper,
+                child: Padding(
+                    padding: const EdgeInsets.all(18),
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      Flexible(
+                          child: SingleChildScrollView(
+                              child: Column(children: [
+                        Icon(
+                            _showGameWin
+                                ? Icons.emoji_events_rounded
+                                : Icons.replay_rounded,
+                            size: 44,
+                            color: _showGameWin
+                                ? const Color(0xffdb9214)
+                                : theme.accent),
+                        Text(_showGameWin ? 'You win!' : 'Game over',
+                            style: TextStyle(
+                                color: theme.ink,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 30)),
+                        Text('Score · ${_engine.score}',
+                            style: TextStyle(
+                                color: theme.accent,
+                                fontSize: 18,
+                                fontWeight: FontWeight.bold)),
+                        const Divider(height: 28),
+                        BoardPicker(
+                            p.template,
+                            (shape) => setState(
+                                () => _progression = p.withTemplate(shape))),
+                        const SizedBox(height: 16),
+                        Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
+                              IconButton.filledTonal(
+                                  tooltip: 'Smaller board',
+                                  icon: const Icon(Icons.remove),
+                                  onPressed:
+                                      _engine.canBump(p.rows, p.cols, 'smaller')
+                                          ? () => resize('smaller')
+                                          : null),
+                              Flexible(
+                                  child: Column(children: [
+                                const Text('Board size',
+                                    textAlign: TextAlign.center),
+                                Text('${p.rows} × ${p.cols}',
+                                    style: const TextStyle(
+                                        fontSize: 20,
+                                        fontWeight: FontWeight.bold)),
+                              ])),
+                              IconButton.filledTonal(
+                                  tooltip: 'Larger board',
+                                  icon: const Icon(Icons.add),
+                                  onPressed:
+                                      _engine.canBump(p.rows, p.cols, 'larger')
+                                          ? () => resize('larger')
+                                          : null),
+                            ]),
+                      ]))),
+                      const SizedBox(height: 16),
+                      SizedBox(
+                          width: double.infinity,
+                          child: FilledButton.icon(
+                              style: FilledButton.styleFrom(
+                                  minimumSize: const Size(0, 52)),
+                              onPressed: _nextLevel,
+                              icon: Icon(_showGameWin
+                                  ? Icons.play_arrow_rounded
+                                  : Icons.refresh),
+                              label: Text(
+                                  _showGameWin ? 'Next level' : 'Try again',
+                                  style: const TextStyle(
+                                      fontSize: 17,
+                                      fontWeight: FontWeight.bold)))),
+                    ])),
+              )),
+            ])));
   }
 }
 
@@ -612,9 +714,8 @@ class _GameScreenState extends State<GameScreen> with TickerProviderStateMixin {
 
 class _Overlay extends StatelessWidget {
   final Widget child;
-  final Color? color;
 
-  const _Overlay({required this.child, this.color});
+  const _Overlay({required this.child});
 
   @override
   Widget build(BuildContext context) {
@@ -627,9 +728,11 @@ class _Overlay extends StatelessWidget {
             margin: const EdgeInsets.symmetric(horizontal: 24),
             padding: const EdgeInsets.all(28),
             decoration: BoxDecoration(
-              color: color ?? const Color(0xE6000020),
+              color: const Color(0xE6000020),
               borderRadius: BorderRadius.circular(24),
-              boxShadow: const [BoxShadow(color: Colors.black54, blurRadius: 30)],
+              boxShadow: const [
+                BoxShadow(color: Colors.black54, blurRadius: 30)
+              ],
             ),
             child: child,
           ),
@@ -644,7 +747,8 @@ class _OverlayButton extends StatelessWidget {
   final Color color;
   final VoidCallback onTap;
 
-  const _OverlayButton({required this.label, required this.color, required this.onTap});
+  const _OverlayButton(
+      {required this.label, required this.color, required this.onTap});
 
   @override
   Widget build(BuildContext context) {
@@ -659,231 +763,24 @@ class _OverlayButton extends StatelessWidget {
         ),
         child: Text(label,
             style: const TextStyle(
-                color: Colors.white, fontWeight: FontWeight.w800, fontSize: 14)),
+                color: Colors.white,
+                fontWeight: FontWeight.w800,
+                fontSize: 14)),
       ),
     );
   }
 }
-
-class _ProgressionContent extends StatelessWidget {
-  final String title;
-  final Color titleColor;
-  final int score;
-  final ProgressionChoice? progression;
-  final String actionLabel;
-  final GameEngine engine;
-  final void Function(int rows, int cols) onSizeChanged;
-  final void Function(BoardTemplate) onTemplateChanged;
-  final VoidCallback onAction;
-
-  const _ProgressionContent({
-    required this.title,
-    required this.titleColor,
-    required this.score,
-    required this.progression,
-    required this.actionLabel,
-    required this.engine,
-    required this.onSizeChanged,
-    required this.onTemplateChanged,
-    required this.onAction,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final p = progression;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Text(title, style: TextStyle(color: titleColor, fontSize: 28, fontWeight: FontWeight.w900)),
-        const SizedBox(height: 8),
-        Text('Score: $score',
-            style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w600)),
-        if (p != null) ...[
-          const SizedBox(height: 20),
-          const Text('Next Board', style: TextStyle(color: Colors.white70, fontSize: 13)),
-          const SizedBox(height: 8),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              _StepBtn(
-                label: '−',
-                enabled: engine.canBump(p.rows, p.cols, 'smaller'),
-                onTap: () {
-                  final b = engine.bumpSize(p.rows, p.cols, 'smaller');
-                  onSizeChanged(b['rows']!, b['cols']!);
-                },
-              ),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: Text(
-                  '${p.rows} × ${p.cols}',
-                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 18),
-                ),
-              ),
-              _StepBtn(
-                label: '+',
-                enabled: engine.canBump(p.rows, p.cols, 'larger'),
-                onTap: () {
-                  final b = engine.bumpSize(p.rows, p.cols, 'larger');
-                  onSizeChanged(b['rows']!, b['cols']!);
-                },
-              ),
-            ],
-          ),
-          const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(10),
-            ),
-            child: DropdownButton<BoardTemplate>(
-              value: p.template,
-              underline: const SizedBox(),
-              isDense: true,
-              dropdownColor: Colors.white,
-              items: BoardTemplate.values
-                  .map((t) => DropdownMenuItem(value: t, child: Text(_tLabel(t))))
-                  .toList(),
-              onChanged: (v) { if (v != null) onTemplateChanged(v); },
-              style: const TextStyle(color: Colors.black, fontWeight: FontWeight.w600),
-            ),
-          ),
-          if (p.rows != p.startRows || p.cols != p.startCols)
-            Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: RichText(
-                text: TextSpan(
-                  style: const TextStyle(color: Colors.white60, fontSize: 12),
-                  children: [
-                    TextSpan(text: '${p.startRows}×${p.startCols} → '),
-                    TextSpan(
-                      text: '${p.rows}×${p.cols}',
-                      style: const TextStyle(color: Color(0xFFFBBF24), fontWeight: FontWeight.bold),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-        ],
-        const SizedBox(height: 20),
-        SizedBox(
-          width: double.infinity,
-          child: GestureDetector(
-            onTap: onAction,
-            child: Container(
-              padding: const EdgeInsets.symmetric(vertical: 14),
-              decoration: BoxDecoration(
-                color: const Color(0xFFFBBF24),
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: Colors.black, width: 2),
-                boxShadow: const [BoxShadow(color: Color(0xFF92400E), offset: Offset(0, 4))],
-              ),
-              child: Center(
-                child: Text(actionLabel,
-                    style: const TextStyle(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w900,
-                        fontSize: 16,
-                        letterSpacing: 1)),
-              ),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-
-  String _tLabel(BoardTemplate t) {
-    switch (t) {
-      case BoardTemplate.rectangle: return 'Rectangle';
-      case BoardTemplate.diamond:   return 'Diamond';
-      case BoardTemplate.cross:     return 'Cross';
-      case BoardTemplate.circle:    return 'Circle';
-      case BoardTemplate.staircase: return 'Staircase';
-      case BoardTemplate.corners:   return 'Corners';
-      case BoardTemplate.triangle:  return 'Triangle';
-      case BoardTemplate.random:    return 'Random';
-    }
-  }
-}
-
-class _StepBtn extends StatelessWidget {
-  final String label;
-  final bool enabled;
-  final VoidCallback onTap;
-  const _StepBtn({required this.label, required this.enabled, required this.onTap});
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: enabled ? onTap : null,
-      child: Container(
-        width: 40,
-        height: 40,
-        decoration: BoxDecoration(
-          color: enabled ? Colors.white.withOpacity(0.2) : Colors.white.withOpacity(0.05),
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: Colors.white.withOpacity(enabled ? 0.5 : 0.15)),
-        ),
-        child: Center(
-          child: Text(
-            label,
-            style: TextStyle(
-              color: Colors.white.withOpacity(enabled ? 1 : 0.3),
-              fontSize: 20,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _RotateButton extends StatelessWidget {
-  final String label;
-  final VoidCallback onTap;
-  final bool enabled;
-
-  const _RotateButton({required this.label, required this.onTap, this.enabled = true});
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      onTap: enabled ? onTap : null,
-      child: Container(
-        width: 54,
-        height: 54,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: Colors.black.withOpacity(0.7),
-          border: Border.all(color: Colors.white.withOpacity(0.35), width: 2),
-        ),
-        child: Center(
-          child: Text(
-            label,
-            style: TextStyle(
-              color: enabled ? Colors.white : Colors.white38,
-              fontSize: 26,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-// ── Fireworks painter ─────────────────────────────────────────────────────────
 
 class _Particle {
-  double x, y, vx, vy, life, size;
+  double x, y, vx, vy, life = 1.0, size;
   Color color;
   _Particle({
-    required this.x, required this.y,
-    required this.vx, required this.vy,
-    required this.color, required this.size,
-    this.life = 1.0,
+    required this.x,
+    required this.y,
+    required this.vx,
+    required this.vy,
+    required this.color,
+    required this.size,
   });
 }
 
@@ -895,9 +792,10 @@ class _FireworksPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     for (final p in particles) {
       final paint = Paint()
-        ..color = p.color.withOpacity(p.life.clamp(0, 1))
+        ..color = p.color.withValues(alpha: p.life.clamp(0, 1))
         ..style = PaintingStyle.fill;
-      canvas.drawCircle(Offset(p.x * size.width, p.y * size.height), p.size, paint);
+      canvas.drawCircle(
+          Offset(p.x * size.width, p.y * size.height), p.size, paint);
     }
   }
 
@@ -909,11 +807,19 @@ class _FireworksPainter extends CustomPainter {
 
 extension _ProgressionExt on ProgressionChoice {
   ProgressionChoice withSize(int r, int c) => ProgressionChoice(
-    rows: r, cols: c, template: template,
-    startRows: startRows, startCols: startCols, which: which,
-  );
+        rows: r,
+        cols: c,
+        template: template,
+        startRows: startRows,
+        startCols: startCols,
+        which: which,
+      );
   ProgressionChoice withTemplate(BoardTemplate t) => ProgressionChoice(
-    rows: rows, cols: cols, template: t,
-    startRows: startRows, startCols: startCols, which: which,
-  );
+        rows: rows,
+        cols: cols,
+        template: t,
+        startRows: startRows,
+        startCols: startCols,
+        which: which,
+      );
 }

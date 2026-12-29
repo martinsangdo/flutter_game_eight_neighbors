@@ -6,12 +6,11 @@ class AdService {
   AdService._();
   static final AdService instance = AdService._();
 
-  // Replace these with your real AdMob unit IDs before release.
   static String get _bannerAdUnitId {
     if (Platform.isAndroid) {
       return 'ca-app-pub-8762959223087619/3052048635'; // banner Ad Unit ID for Android
     } else {
-      return 'ca-app-pub-3940256099942544/2934735716'; // test
+      return 'ca-app-pub-8762959223087619/8298892764';
     }
   }
 
@@ -19,7 +18,7 @@ class AdService {
     if (Platform.isAndroid) {
       return 'ca-app-pub-8762959223087619/6897929887'; // rewarded Ad Unit ID for Android
     } else {
-      return 'ca-app-pub-3940256099942544/1712485313'; // test
+      return 'ca-app-pub-8762959223087619/6411096028';
     }
   }
 
@@ -62,10 +61,12 @@ class AdService {
     }
     ad.fullScreenContentCallback = FullScreenContentCallback(
       onAdDismissedFullScreenContent: (_) {
+        ad.dispose();
         _rewardedAd = null;
         loadRewardedAd();
       },
       onAdFailedToShowFullScreenContent: (_, __) {
+        ad.dispose();
         _rewardedAd = null;
         loadRewardedAd();
         onFailed?.call();
@@ -75,12 +76,16 @@ class AdService {
     _rewardedAd = null;
   }
 
-  BannerAd createBanner({required void Function(Ad, LoadAdError) onFailed}) {
+  BannerAd createBanner({
+    required void Function(Ad) onLoaded,
+    required void Function(Ad, LoadAdError) onFailed,
+  }) {
     return BannerAd(
       adUnitId: _bannerAdUnitId,
       size: AdSize.banner,
       request: const AdRequest(),
       listener: BannerAdListener(
+        onAdLoaded: onLoaded,
         onAdFailedToLoad: onFailed,
       ),
     );

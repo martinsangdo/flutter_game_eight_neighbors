@@ -125,3 +125,11 @@ app.*.symbols
 Debug.xcconfig
 Release.xcconfig
 ios/Flutter/*.xcconfig
+!ios/Flutter/Debug.xcconfig
+!ios/Flutter/Release.xcconfig
+
+*.apk
+*.aab
+*.zip
+*.ipa
+*.mp4

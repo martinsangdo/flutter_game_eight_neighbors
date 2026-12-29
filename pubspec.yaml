@@ -1,7 +1,7 @@
 name: eight_neighbors
 description: Eight Neighbors - Fireworks Edition gem matching game
 publish_to: 'none'
-version: 1.0.0+1
+version: 1.1.0+5
 
 environment:
   sdk: '>=3.0.0 <4.0.0'
@@ -15,6 +15,9 @@ dependencies:
   flutter_animate: ^4.5.0
   google_fonts: ^6.2.1
   google_mobile_ads: ^5.1.0
+  # Flutter 3.41.2 omits SdkRoot for the 2.6.0 Objective-C hook during iOS run.
+  # Recheck after upgrading Flutter.
+  path_provider_foundation: 2.5.1
 
 dev_dependencies:
   flutter_test:
@@ -30,5 +33,7 @@ flutter_launcher_icons:
 flutter:
   uses-material-design: true
   assets:
+    - assets/origami.png
+    - assets/journey.png
     - assets/audio/
     - assets/studio_logo.png

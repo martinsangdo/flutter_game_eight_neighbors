@@ -1,0 +1,5 @@
+#include? "Pods/Target Support Files/Pods-Runner/Pods-Runner.debug.xcconfig"
+#include "Generated.xcconfig"
+
+// Use a single Apple Silicon slice for generic and named simulator destinations.
+ARCHS[sdk=iphonesimulator*] = arm64
